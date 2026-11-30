@@ -1,0 +1,1 @@
+1. Restored type-safety, this was broken by a previous code rework, which made it possible to send ability where unit was expected.
