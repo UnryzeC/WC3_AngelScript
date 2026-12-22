@@ -269,6 +269,35 @@ bool DamageTarget
     return Jass::UnitDamageTarget( u, target, dmg, attack, ranged, attackType, damageType, weaponType );
 }
 
+void SaveUnitAxis( hashtable ht, player p, bool checkEsc = false )
+{
+    int pid = Jass::GetPlayerId( p );
+    int hid = Jass::GetHandleId( p );
+    unit u = Jass::LoadUnitHandle( ht, 'pher', pid );
+
+    if ( !checkEsc || Jass::LoadBoolean( ht, 'escb', pid ) )
+    {
+        Jass::DisplayTimedTextToPlayer( p, .0f, .0f, 5.f, "|c0000ffffCurrent location was saved!" );
+        Jass::SaveReal( ht, hid, '+tpX', Jass::GetUnitX( u ) );
+        Jass::SaveReal( ht, hid, '+tpY', Jass::GetUnitY( u ) );
+    }
+}
+
+void TeleportToSavedLocation( hashtable ht, player p )
+{
+    int pid = Jass::GetPlayerId( p );
+    int p_hid = Jass::GetHandleId( p );
+    float targX = Jass::LoadReal( ht, p_hid, '+tpX' );
+    float targY = Jass::LoadReal( ht, p_hid, '+tpY' );
+    unit u = Jass::LoadUnitHandle( ht, 'pher', pid );
+
+    Jass::DisplayTimedTextToPlayer( p, .0f, .0f, 5.f, "|c0000ffffYou have been teleported to saved position" );
+    Jass::DestroyEffect( Jass::AddSpecialEffect( "Abilities\\Spells\\NightElf\\Blink\\BlinkCaster.mdl", Jass::GetUnitX( u ), Jass::GetUnitY( u ) ) );
+    SetUnitXY( u, targX, targY );
+    Jass::DestroyEffect( Jass::AddSpecialEffect( "Abilities\\Spells\\NightElf\\Blink\\BlinkCaster.mdl", targX, targY ) );
+    PanCameraToTimed( p, targX, targY, .0f );
+}
+
 void DisplaceCircular( player enemyTo, float startX, float startY, float aoe, float angle, float scale = 1.f, string eff = "" )
 {
     for ( int i = 0; i < 1; i++ )

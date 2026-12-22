@@ -1,9 +1,7 @@
-#include "Base.as"
+#include "Character.as"
 
 namespace Scathach
 {
-    hashtable DataHT = nil;
-    hashtable SoundHT = nil;
     const uint32 UNIT_TYPE_ID = 'H00H';
     const uint32 ITEM_TYPE_ID = 'I01P';
     const uint32 BUFF_TYPE_ID = '0000';
@@ -31,766 +29,731 @@ namespace Scathach
         SetQState( u, 0 );
     }
 
-    void Q1( )
+    class Hero
     {
-        timer tmr = Jass::GetExpiredTimer( );
-        int hid = Jass::GetHandleId( tmr );
-        int ticks = SpellAPI::Tick( DataHT, hid );
+        unit m_unit = nil;
+        trigger m_spellTrigger = nil;
+        group m_enumGroup = nil;
 
-        if ( SpellAPI::Stop( DataHT, hid, 1 ) || ticks == 300 )
+        sound m_sndGlass = nil;
+        sound m_sndQ1 = nil;
+        sound m_sndQ2 = nil;
+        sound m_sndQ3 = nil;
+        sound m_sndW1 = nil;
+        sound m_sndE1 = nil;
+        sound m_sndR1 = nil;
+        sound m_sndR2 = nil;
+        sound m_sndT1 = nil;
+
+        Hero( unit u )
         {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
+            this.m_unit = u;
+            this.m_enumGroup = Jass::CreateGroup();
 
-            if ( ticks != 300 )
+            this.m_sndGlass = Sound::Create( "GeneralSounds\\GlassShatterSound.mp3" );
+
+            string path = "Characters\\Scathach\\Sounds\\ScathachSpell";
+            this.m_sndQ1 = Sound::Create( path + "QFirstSound1.mp3" );
+            this.m_sndQ2 = Sound::Create( path + "QSecondSound1.mp3" );
+            this.m_sndQ3 = Sound::Create( path + "QThirdSound1.mp3" );
+            this.m_sndW1 = Sound::Create( path + "WSound1.mp3" );
+            this.m_sndE1 = Sound::Create( path + "ESound1.mp3" );
+            this.m_sndR1 = Sound::Create( path + "RSound1.mp3" );
+            this.m_sndR2 = Sound::Create( path + "RSound2.mp3" );
+            this.m_sndT1 = Sound::Create( path + "TSound1.mp3" );
+
+            this.m_spellTrigger = Jass::CreateTrigger();
+            TriggerAPI::RegisterUnitEvent
+            (
+                this.m_spellTrigger,
+                Jass::EVENT_UNIT_SPELL_EFFECT,
+                u,
+                null,
+                CallbackFunc( this.OnSpellEffect )
+            );
+        }
+
+        void OnSpellEffect()
+        {
+            uint aid = Jass::GetAbilityTypeId( Jass::GetSpellAbility() );
+
+            switch ( aid )
             {
-                Sound::StopHero( SoundHT, source, 'psnd' + 'Q3' );
+                case Q1_TYPE_ID: SpellQ1( this ).Start(); break;
+                case Q2_TYPE_ID: SpellQ2( this ).Start(); break;
+                case Q3_TYPE_ID: SpellQ3( this ).Start(); break;
+                case W_TYPE_ID: SpellW( this ).Start(); break;
+                case E_TYPE_ID: SpellE( this ).Start(); break;
+                case R_TYPE_ID: SpellR( this ).Start(); break;
+                case T_TYPE_ID: SpellT( this ).Start(); break;
+            }
+        }
+
+        void Destroy()
+        {
+            Jass::RemoveSound( this.m_sndGlass );
+            Jass::RemoveSound( this.m_sndQ1 );
+            Jass::RemoveSound( this.m_sndQ2 );
+            Jass::RemoveSound( this.m_sndQ3 );
+            Jass::RemoveSound( this.m_sndW1 );
+            Jass::RemoveSound( this.m_sndE1 );
+            Jass::RemoveSound( this.m_sndR1 );
+            Jass::RemoveSound( this.m_sndR2 );
+            Jass::RemoveSound( this.m_sndT1 );
+
+            Jass::DestroyGroup( this.m_enumGroup );
+            Jass::DestroyTrigger( this.m_spellTrigger );
+            this.m_unit = nil;
+        }
+    }
+
+    class Spell : SpellInstance
+    {
+        Hero@ m_hero;
+
+        Spell( Hero@ h )
+        {
+            super();
+            @this.m_hero = @h;
+            this.m_enumGroup = h.m_enumGroup;
+        }
+    }
+
+    class SpellQ1 : Spell
+    {
+        SpellQ1( Hero@ h )
+        {
+            super( h );
+        }
+
+        void OnTick() override
+        {
+            int ticks = this.Tick();
+
+            if ( this.Stop( 1 ) || ticks == 300 )
+            {
+                if ( ticks != 300 )
+                {
+                    Jass::StopSound( this.m_hero.m_sndQ3, false, false );
+                }
+
+                ResetQ( this.m_source );
+                this.Release();
+                return;
+            }
+            else if ( ticks == 0 )
+            {
+                Sound::PlayWithVolume( this.m_hero.m_sndQ3, 100.f, 0.f );
+                StunUnit( this.m_source, .55f );
+                Jass::SetUnitFacing( this.m_source, GetUnitAngle( this.m_source, this.m_target ) );
+                Jass::SetUnitAnimation( this.m_source, "Attack" );
+            }
+            else if ( ticks == 20 )
+            {
+                float angle = GetUnitAngle( this.m_source, this.m_target );
+                float dist = GetUnitDistance( this.m_source, this.m_target );
+
+                SetQState( this.m_source, Jass::GetUnitLevel( this.m_source ) >= 5 ? 1 : 0 );
+                Jass::SetUnitFacing( this.m_source, angle );
+                EffectAPI::Dash( this.m_source );
+                War3Image::DisplaceLinear( this.m_source, angle, dist - 50.f, .35f, .02f, false, true );
+            }
+            else if ( ticks == 55 )
+            {
+                float dmg = 100.f + 50.f * Jass::GetHeroLevel( this.m_source ) + .5f * Jass::GetHeroInt( this.m_source, true );
+
+                StunUnit( this.m_target, 1.f );
+                DamageTarget( this.m_source, this.m_target, dmg );
+            }
+        }
+    }
+
+    class SpellQ2 : Spell
+    {
+        SpellQ2( Hero@ h )
+        {
+            super( h );
+        }
+
+        void OnTick() override
+        {
+            int ticks = this.Tick();
+
+            if ( this.Stop( 1 ) || ticks == 300 )
+            {
+                Jass::StopSound( this.m_hero.m_sndQ1, false, false );
+                ResetQ( this.m_source );
+                this.Release();
+                return;
+            }
+            else if ( ticks == 0 )
+            {
+                float angle = GetUnitAngle( this.m_source, this.m_target );
+                float dist = GetUnitDistance( this.m_source, this.m_target );
+
+                Sound::PlayWithVolume( this.m_hero.m_sndQ2, 100.f, 0.f );
+                StunUnit( this.m_source, .15f );
+                Jass::SetUnitAnimation( this.m_source, "spell Three" );
+                War3Image::DisplaceLinear( this.m_source, angle, dist - 150.f, .1f, .02f, false, true );
+            }
+            else if ( ticks == 10 )
+            {
+                float angle = GetUnitAngle( this.m_source, this.m_target );
+                float dmg = 50.f + 25.f * Jass::GetHeroLevel( this.m_source ) + .5f * Jass::GetHeroInt( this.m_source, true );
+
+                SetQState( this.m_source, Jass::GetUnitLevel( this.m_source ) >= 8 ? 2 : 0 );
+                EffectAPI::PushWind( this.m_source, this.m_target );
+                War3Image::DisplaceLinear( this.m_target, angle, 200.f, .25f, .01f, false, false );
+                DamageTarget( this.m_source, this.m_target, dmg );
+                this.Release();
+            }
+        }
+    }
+
+    class SpellQ3 : Spell
+    {
+        SpellQ3( Hero@ h )
+        {
+            super( h );
+        }
+
+        void OnTick() override
+        {
+            if ( this.Stop( 1 ) )
+            {
+                Jass::StopSound( this.m_hero.m_sndQ1, false, false );
+                ResetQ( this.m_source );
+                this.Release();
+                return;
             }
 
-            ResetQ( source );
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-            return;
-        }
-        else if ( ticks == 0 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
+            int ticks = this.Tick();
 
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'Q3', 100.f, .0f );
-            StunUnit( source, .55f );
-            Jass::SetUnitFacing( source, GetUnitAngle( source, target ) );
-            Jass::SetUnitAnimation( source, "Attack" );
-            
-        }
-        else if ( ticks == 20 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float angle = GetUnitAngle( source, target );
-            float dist = GetUnitDistance( source, target );
-
-            SetQState( source, Jass::GetUnitLevel( source ) >= 5 ? 1 : 0 );
-            Jass::SetUnitFacing( source, angle );
-            EffectAPI::Dash( source );
-            War3Image::DisplaceLinear( source, angle, dist - 50.f, .35f, .02f, false, true );
-        }
-        else if ( ticks == 55 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float dmg = 100.f + 50.f * Jass::GetHeroLevel( source ) + .5f * Jass::GetHeroInt( source, true );
-
-            StunUnit( target, 1.f );
-            DamageTarget( source, target, dmg );
-        }
-    }
-
-    void Q2( )
-    {
-        timer tmr = Jass::GetExpiredTimer( );
-        int hid = Jass::GetHandleId( tmr );
-        int ticks = SpellAPI::Tick( DataHT, hid );
-
-        if ( SpellAPI::Stop( DataHT, hid, 1 ) || ticks == 300 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-
-            Sound::StopHero( SoundHT, source, 'psnd' + 'Q1' );
-            ResetQ( source );
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-            return;
-        }
-        else if ( ticks == 0 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float angle = GetUnitAngle( source, target );
-            float dist = GetUnitDistance( source, target );
-
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'Q2', 100.f, .0f );
-            StunUnit( source, .15f );
-            Jass::SetUnitAnimation( source, "spell Three" ); 
-            War3Image::DisplaceLinear( source, angle, dist - 150.f, .1f, .02f, false, true );
-        }
-        else if ( ticks == 10 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float angle = GetUnitAngle( source, target );
-            float dmg = 50.f + 25.f * Jass::GetHeroLevel( source ) + .5f * Jass::GetHeroInt( source, true );
-
-            SetQState( source, Jass::GetUnitLevel( source ) >= 8 ? 2 : 0 );
-            EffectAPI::PushWind( source, target );
-            War3Image::DisplaceLinear( target, angle, 200.f, .25f, .01f, false, false );
-            DamageTarget( source, target, dmg );
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-        }
-    }
-
-    void Q3( )
-    {
-        timer tmr = Jass::GetExpiredTimer( );
-        int hid = Jass::GetHandleId( tmr );
-
-        if ( SpellAPI::Stop( DataHT, hid, 1 ) )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-
-            Sound::StopHero( SoundHT, source, 'psnd' + 'Q1' );
-            ResetQ( source );
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-            return;
-        }
-
-        int ticks = SpellAPI::Tick( DataHT, hid );
-
-        if ( ticks == 0 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            float angle = GetUnitAngle( source, target );
-            float dist = GetUnitDistance( source, target );
-
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'Q1', 100.f, .0f );
-            StunUnit( source, .45f );
-
-            Jass::SetUnitFacing( source, angle );
-            Jass::SetUnitAnimation( source, "Spell Three" );
-
-            effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, 0.f, .0f, 2.f, 1.f );
-            EffectAPI::SetTimedLife( ef, 4.f );
-
-            War3Image::DisplaceLinear( source, angle, dist - 150.f, .2f, .02f, false, true );
-        }
-        else if ( ticks == 20 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-
-            ResetQ( source );
-            Jass::SetUnitFacing( source, GetUnitAngle( source, target ) );
-            Jass::SetUnitAnimation( source, "Spell Three" );
-        }
-        else if ( ticks == 45 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float angle = GetUnitAngle( source, target );
-            float dmg = 100.f + 25.f * Jass::GetHeroLevel( source ) + .5f * Jass::GetHeroInt( source, true );
-            effect ef;
-
-            Jass::SetUnitFacing( source, angle );
-
-            EffectAPI::PushWind( source, target );
-            War3Image::DisplaceLinear( target, angle, 200.f, .5f, .01f, false, false );
-            DamageTarget( source, target, dmg );
-
-
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-        }
-    }
-
-    void W( )
-    {
-        timer tmr = Jass::GetExpiredTimer( );
-        int hid = Jass::GetHandleId( tmr );
-
-        if ( SpellAPI::Stop( DataHT, hid, 0 ) )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-
-            Sound::StopHero( SoundHT, source, 'psnd' + 'W1' );
-            Sound::StopHero( SoundHT, source, 'psnd' + 'Q3' );
-            Jass::DestroyEffect( Jass::LoadEffectHandle( DataHT, hid, 'eff' ) );
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-            return;
-        }
-
-        int ticks = SpellAPI::Tick( DataHT, hid );
-
-        if ( ticks == 0 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            float angle = Jass::LoadReal( DataHT, hid, 'angl' );
-
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'W1', 100.f, .0f );
-            StunUnit( source, .5f );
-            Jass::SetUnitAnimation( source, "spell Throw" );
-
-            effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, 0.f, .0f, 2.f, 1.f );
-            EffectAPI::SetTimedLife( ef, 4.f );
-
-            Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", x, y ) );
-            Jass::SaveEffectHandle( DataHT, hid, '+eff', Jass::AddSpecialEffectTarget( "Abilities\\Weapons\\PhoenixMissile\\Phoenix_Missile.mdl", source, "weapon" ) );
-
-            Displacer::Unit::Move( source, angle, Jass::LoadReal( DataHT, hid, 'dist' ), .5f, .01f, 600.f );
-        }
-        else if ( ticks == 50 )
-        {
-            player p = Jass::LoadPlayerHandle( DataHT, hid, '+ply' );
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'Q3', 100.f, .0f );
-            
-            Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\LightningStrike1.mdx", x, y ) );
-            Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\SlamEffect.mdx", x, y ) );
-            Jass::DestroyEffect( Jass::LoadEffectHandle( DataHT, hid, '+eff' ) );
-
-            for ( int i = 0; i < 3; i++ )
+            if ( ticks == 0 )
             {
-                effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, 0.f, Jass::GetRandomReal( 0.f, 360.f ), 1.5f + .25f * i, Jass::GetRandomReal( .5f, 2.f ) );
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+                float angle = GetUnitAngle( this.m_source, this.m_target );
+                float dist = GetUnitDistance( this.m_source, this.m_target );
+
+                Sound::PlayWithVolume( this.m_hero.m_sndQ1, 100.f, 0.f );
+                StunUnit( this.m_source, .45f );
+
+                Jass::SetUnitFacing( this.m_source, angle );
+                Jass::SetUnitAnimation( this.m_source, "Spell Three" );
+
+                effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, 0.f, .0f, 2.f, 1.f );
                 EffectAPI::SetTimedLife( ef, 4.f );
+
+                War3Image::DisplaceLinear( this.m_source, angle, dist - 150.f, .2f, .02f, false, true );
             }
-
-            float dmg = 250.f + 50.f * Jass::GetHeroLevel( source ) + Jass::GetHeroInt( source, true );
-            group gEnum = Jass::LoadGroupHandle( DataHT, Jass::GetHandleId( source ), 'egrp' );
-
-            Jass::GroupEnumUnitsInRange( gEnum, x, y, 400.f, nil );
-
-            for ( unit u = Jass::GroupForEachUnit( gEnum ); u != nil; u = Jass::GroupForEachUnit( gEnum ) )
+            else if ( ticks == 20 )
             {
-                if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, p ) )
-                {
-                    DamageTarget( source, u, dmg );
-                    StunUnit( u, 2.f );
-                }
+                ResetQ( this.m_source );
+                Jass::SetUnitFacing( this.m_source, GetUnitAngle( this.m_source, this.m_target ) );
+                Jass::SetUnitAnimation( this.m_source, "Spell Three" );
             }
+            else if ( ticks == 45 )
+            {
+                float angle = GetUnitAngle( this.m_source, this.m_target );
+                float dmg = 100.f + 25.f * Jass::GetHeroLevel( this.m_source ) + .5f * Jass::GetHeroInt( this.m_source, true );
 
-            SpellAPI::ReleaseTimer( DataHT, tmr );
+                Jass::SetUnitFacing( this.m_source, angle );
+                EffectAPI::PushWind( this.m_source, this.m_target );
+                War3Image::DisplaceLinear( this.m_target, angle, 200.f, .5f, .01f, false, false );
+                DamageTarget( this.m_source, this.m_target, dmg );
+
+                this.Release();
+            }
         }
     }
 
-    void E( )
+    class SpellW : Spell
     {
-        timer tmr = Jass::GetExpiredTimer( );
-        int hid = Jass::GetHandleId( tmr );
-
-        if ( SpellAPI::Stop( DataHT, hid, 0 ) )
+        SpellW( Hero@ h )
         {
-            HandleListCleanEffects( Jass::LoadHandleList( DataHT, hid, 'elst' ), true, true );
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-            return;
+            super( h );
         }
 
-        int ticks = SpellAPI::Tick( DataHT, hid );
-
-        if ( ticks == 0 )
+        void OnTick() override
         {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float targX = Jass::GetUnitX( target );
-            float targY = Jass::GetUnitY( target );
-            float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
-            handlelist hl = Jass::HandleListCreate( );
-
-            DisableTeleport( target, 1.f );
-            StunUnit( source, 1.f );
-            Jass::SetUnitPathing( source, false );
-            Jass::SetUnitAnimation( source, "Spell Three" ); // was channel
-
-            for ( int i = 0; i < 8; i++ )
+            if ( this.Stop( 0 ) )
             {
-                float dist = 80.f * i;
-                effect ef;
-
-                ef = EffectAPI::CreateEx( "GeneralEffects\\OrbOfFire.mdl", Jass::MathPointProjectionX( x, angle - 160.f, dist ), Jass::MathPointProjectionY( y, angle - 160.f, dist ), 150.f, angle, 1.5f, 1.f );
-
-                Jass::HandleListAddHandle( hl, ef );
-
-                ef = EffectAPI::CreateEx( "GeneralEffects\\OrbOfFire.mdl", Jass::MathPointProjectionX( x, angle + 160.f, dist ), Jass::MathPointProjectionY( y, angle + 160.f, dist ), 150.f, angle, 1.5f, 1.f );
-
-                Jass::HandleListAddHandle( hl, ef );
+                Jass::StopSound( this.m_hero.m_sndW1, false, false );
+                Jass::StopSound( this.m_hero.m_sndQ3, false, false );
+                this.Release();
+                return;
             }
 
-            Jass::SaveHandleList( DataHT, hid, 'elst', hl );
-        }
-        else if ( ticks == 50 )
-        {
-            Jass::SaveInteger( DataHT, hid, 'tick', ticks + 5 );
-            Jass::SaveBoolean( DataHT, hid, 'skip', true );
-        }
-        else if ( ticks == 55 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float targX = Jass::GetUnitX( target );
-            float targY = Jass::GetUnitY( target );
-            float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
-            float dist = Jass::MathDistanceBetweenPoints( x, y, targX, targY );
-            handlelist hl = Jass::LoadHandleList( DataHT, hid, 'elst' );
+            int ticks = this.Tick();
 
-            if ( SpellAPI::Counter( DataHT, hid, 0, 10 ) )
+            if ( ticks == 0 )
             {
-                StunUnit( source, .1f );
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+
+                Sound::PlayWithVolume( this.m_hero.m_sndW1, 100.f, 0.f );
+                StunUnit( this.m_source, .5f );
+                Jass::SetUnitAnimation( this.m_source, "spell Throw" );
+
+                effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, 0.f, .0f, 2.f, 1.f );
+                EffectAPI::SetTimedLife( ef, 4.f );
+
+                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", x, y ) );
+                this.m_effects.insertLast( Jass::AddSpecialEffectTarget( "Abilities\\Weapons\\PhoenixMissile\\Phoenix_Missile.mdl", this.m_source, "weapon" ) );
+
+                Displacer::Unit::Move( this.m_source, this.m_angle, this.m_distance, .5f, .01f, 600.f );
             }
-
-            if ( dist >= 150.f )
+            else if ( ticks == 50 )
             {
-                Jass::SetUnitFacing( source, angle );
-                SetUnitXY( source, Jass::MathPointProjectionX( x, angle, 50.f ), Jass::MathPointProjectionY( y, angle, 50.f ) );
-            }
-            else
-            {
-                Jass::SetUnitAnimation( source, "spell Seven" );
-                Sound::PlayHero( SoundHT, source, 'psnd' + 'R1', 100.f, .0f );
-                Jass::SaveBoolean( DataHT, hid, 'skip', false );
-                //HandleListCleanEffects( Jass::LoadHandleList( DataHT, hid, 'elst' ), true, true );
-            }
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
 
-            for ( int i = 0; i < Jass::HandleListGetEffectCount( hl ); i++ )
-            {
-                effect ef = Jass::HandleListGetEffectByIndex( hl, i );
-                angle = Jass::GetSpecialEffectFacing( ef );
+                Sound::PlayWithVolume( this.m_hero.m_sndQ3, 100.f, 0.f );
 
-                Jass::SetSpecialEffectPosition( ef, Jass::MathPointProjectionX( Jass::GetSpecialEffectX( ef ), angle, 50.f ), Jass::MathPointProjectionY( Jass::GetSpecialEffectY( ef ), angle, 50.f ) );
-            }
-        }
-        else if ( ticks == 60 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float targX = Jass::GetUnitX( target );
-            float targY = Jass::GetUnitY( target );
-            float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
-            effect ef;
+                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\LightningStrike1.mdx", x, y ) );
+                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\SlamEffect.mdx", x, y ) );
 
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'R2', 100.f, .0f );
-            Jass::SetUnitFacing( source, angle );
-            Jass::SetUnitAnimation( source, "spell four" );
-
-            EffectAPI::PushWind( source, target );
-
-            ef = EffectAPI::CreateEx( "GeneralEffects\\t_huobao.mdl", targX, targY, 100.f, angle, .5f, 1.f );
-            Jass::SetSpecialEffectPitch( ef, -90.f );
-            EffectAPI::SetTimedLife( ef, 2.f );
-
-            Jass::SaveInteger( DataHT, hid, 'tick', ticks + 5 );
-            Jass::SaveBoolean( DataHT, hid, 'skip', true );
-
-            float dist = 500.f;
-            Jass::SaveReal( DataHT, hid, 'angl', GetUnitAngle( source, target ) );
-            Jass::SaveReal( DataHT, hid, 'dist', dist );
-            Jass::SaveReal( DataHT, hid, '+spd', dist * .01f / .4f ); // dist * tickRate / time
-        }
-        else if ( ticks == 65 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float targX = Jass::GetUnitX( target );
-            float targY = Jass::GetUnitY( target );
-            float angle = Jass::LoadReal( DataHT, hid, 'angl' );
-            float dist = Jass::LoadReal( DataHT, hid, 'dist' );
-            float speed = Jass::LoadReal( DataHT, hid, '+spd' );
-            handlelist hl = Jass::LoadHandleList( DataHT, hid, 'elst' );
-
-            if ( SpellAPI::Counter( DataHT, hid, 0, 10 ) )
-            {
-                StunUnit( source, .1f );
-            }
-
-            if ( dist >= 0.f )
-            {
-                SetUnitXY( target, Jass::MathPointProjectionX( targX, angle, speed ), Jass::MathPointProjectionY( targY, angle, speed ) );
-
-                if ( SpellAPI::Counter( DataHT, hid, 1, 5 ) )
+                for ( int i = 0; i < 3; i++ )
                 {
-                    Jass::DestroyEffect( Jass::AddSpecialEffect( "Abilities\\Weapons\\AncientProtectorMissile\\AncientProtectorMissile.mdl", targX, targY ) );
+                    effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, 0.f, Jass::GetRandomReal( 0.f, 360.f ), 1.5f + .25f * i, Jass::GetRandomReal( .5f, 2.f ) );
+                    EffectAPI::SetTimedLife( ef, 4.f );
                 }
 
-                for ( int i = 0; i < Jass::HandleListGetEffectCount( hl ); i++ )
+                float dmg = 250.f + 50.f * Jass::GetHeroLevel( this.m_source ) + Jass::GetHeroInt( this.m_source, true );
+
+                Jass::GroupEnumUnitsInRange( this.m_enumGroup, x, y, 400.f, nil );
+
+                for ( unit u = Jass::GroupForEachUnit( this.m_enumGroup ); u != nil; u = Jass::GroupForEachUnit( this.m_enumGroup ) )
                 {
-                    effect ef = Jass::HandleListGetEffectByIndex( hl, i );
-                    angle = Jass::GetSpecialEffectFacing( ef );
-
-                    Jass::SetSpecialEffectPosition( ef, Jass::MathPointProjectionX( Jass::GetSpecialEffectX( ef ), angle, speed ), Jass::MathPointProjectionY( Jass::GetSpecialEffectY( ef ), angle, speed ) );
-                }
-            }
-            else
-            {
-                player p = Jass::LoadPlayerHandle( DataHT, hid, '+ply' );
-
-                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", targX, targY ) );
-
-                for ( int i = 0; i < 10; i++ )
-                {
-                    effect ef = EffectAPI::CreateEx( "GeneralEffects\\t_huobao.mdl", targX, targY, 100.f, 36.f * i, 2.f, 1.f );
-                    Jass::SetSpecialEffectPitch( ef, -90.f );
-                    EffectAPI::SetTimedLife( ef, 2.f ); 
-                }
-
-                float dmg = 75.f * Jass::GetHeroLevel( source ) + Jass::GetHeroInt( source, true );
-                group gEnum = Jass::LoadGroupHandle( DataHT, Jass::GetHandleId( source ), 'egrp' );
-
-                Jass::GroupEnumUnitsInRange( gEnum, targX, targY, 600.f, nil );
-
-                for ( unit u = Jass::GroupForEachUnit( gEnum ); u != nil; u = Jass::GroupForEachUnit( gEnum ) )
-                {
-                    if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, p ) )
+                    if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, this.m_owner ) )
                     {
-                        DamageTarget( source, u, dmg );
+                        DamageTarget( this.m_source, u, dmg );
+                        StunUnit( u, 2.f );
                     }
                 }
 
-                HandleListCleanEffects( hl, true, true );
-                //Jass::SaveBoolean( DataHT, hid, 'skip', false );
-                SpellAPI::ReleaseTimer( DataHT, tmr );
-            }
-
-            Jass::SaveReal( DataHT, hid, 'dist', dist - speed );
-        }
-    }
-
-    void R( )
-    {
-        timer tmr = Jass::GetExpiredTimer( );
-        int hid = Jass::GetHandleId( tmr );
-
-        if ( SpellAPI::Stop( DataHT, hid, 1 ) )
-        {
-            Sound::StopHero( SoundHT, Jass::LoadUnitHandle( DataHT, hid, 'usrc' ), 'psnd' + 'E1' );
-
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-            return;
-        }
-
-        int ticks = SpellAPI::Tick( DataHT, hid );
-
-        if ( ticks == 0 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-            float angle = Jass::LoadReal( DataHT, hid, 'angl' );
-
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'E1', 80.f, .0f );
-            StunUnit( source, 1.25f );
-            Jass::SetUnitTimeScale( source, 2.f );
-            Jass::SetUnitAnimation( source, "spell Three" ); // attack?
-            DisableTeleport( target, 1.25f );
-            War3Image::DisplaceLinear( source, angle, GetUnitDistance( source, target ) - 100.f, .2f, .01f, false, false );
-
-            for ( int i = 0; i < 3; i++ )
-            {
-                effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, .0f, Jass::GetRandomReal( 0.f, 360.f ), .5f * ( i + 1 ), 2.f + .25 * i );
-                EffectAPI::SetTimedLife( ef, 4.f );
-            }
-        }
-        else if ( ticks >= 20 && ticks <= 120 )
-        {
-            if ( SpellAPI::Counter( DataHT, hid, 0, 20 ) )
-            {
-                unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-                float x = Jass::GetUnitX( source );
-                float y = Jass::GetUnitY( source );
-                unit target = Jass::LoadUnitHandle( DataHT, hid, 'utrg' );
-                float targX = Jass::GetUnitX( target );
-                float targY = Jass::GetUnitY( target );
-                float angle = GetUnitAngle( source, target );
-                float dist = GetUnitDistance( source, target );
-                float dmg = 25.f * Jass::GetHeroLevel( source ) + .2f * Jass::GetHeroInt( source, true );
-                effect ef;
-
-                Jass::SetUnitAnimationWithRarity( source, "attack", Jass::RARITY_RARE );
-                Jass::SetUnitFacing( source, angle );
-
-                ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", targX, targY, 50.f, angle, 1.5f, 2.f );
-                Jass::SetSpecialEffectPitch( ef, -90.f );
-                EffectAPI::SetTimedLife( ef, 4.f );
-
-                ef = EffectAPI::CreateEx( "GeneralEffects\\SlamEffect.mdl", targX, targY, 50.f, angle, 1.f, 2.f );
-                Jass::SetSpecialEffectPitch( ef, -90.f );
-                EffectAPI::SetTimedLife( ef, 3.f );
-
-                War3Image::DisplaceLinear( target, angle, 50.f, .2f, .01f, false, false );
-                if ( DamageTarget( source, target, dmg ) )
-                {
-                    if ( ticks <= 100 )
-                    {
-                        War3Image::DisplaceLinear( source, angle, dist - 50.f, .2f, .01f, false, false );
-                    }
-                    else
-                    {
-                        ef = EffectAPI::CreateEx( "GeneralEffects\\t_huobao.mdl", targX, targY, 100.f, angle, .5f, 1.f );
-                        Jass::SetSpecialEffectPitch( ef, -90.f );
-                        EffectAPI::SetTimedLife( ef, 2.f );
-                        StunUnit( target, 2.f );
-                        SpellAPI::ReleaseTimer( DataHT, tmr );
-                    }
-                }
+                this.Release();
             }
         }
     }
 
-    void T( )
+    class SpellE : Spell
     {
-        timer tmr = Jass::GetExpiredTimer( );
-        int hid = Jass::GetHandleId( tmr );
+        float m_knockAngle = 0.f;
+        float m_knockDist = 0.f;
+        float m_knockSpeed = 0.f;
 
-        if ( SpellAPI::Stop( DataHT, hid, 0 ) )
+        SpellE( Hero@ h )
         {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-        
-            Sound::StopHero( SoundHT, source, 'psnd' + 'Q1' );
-            Sound::StopHero( SoundHT, source, 'psnd' + 'T1' );
-            Jass::DestroyEffect( Jass::LoadEffectHandle( DataHT, hid, '+eff' ) );
-            SpellAPI::ReleaseTimer( DataHT, tmr );
-            return;
+            super( h );
         }
 
-        int ticks = SpellAPI::Tick( DataHT, hid );
-
-        if ( ticks == 0 )
+        void OnTick() override
         {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            float angle = Jass::MathAngleBetweenPoints( x, y, Jass::LoadReal( DataHT, hid, 'trgX' ), Jass::LoadReal( DataHT, hid, 'trgY' ) );
-
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'Q1', 100.f, .0f );
-            StunUnit( source, 1.f );
-            Jass::SetUnitAnimation( source, "spell Three" );
-
-            effect ef = EffectAPI::CreateEx( "GeneralEffects\\laxus_lightning_spear.mdl", x, y, 50.f, angle, 2.f, 1.f );
-            Jass::SetSpecialEffectColour( ef, 0x64840000 );
-
-            Jass::SaveEffectHandle( DataHT, hid, '+eff', ef );
-        }
-        else if ( ticks < 100 )
-        {
-            if ( SpellAPI::Counter( DataHT, hid, 0, 5 ) )
+            if ( this.Stop( 0 ) )
             {
-                unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-                float x = Jass::GetUnitX( source );
-                float y = Jass::GetUnitY( source );
-                float angle = Jass::MathAngleBetweenPoints( x, y, Jass::LoadReal( DataHT, hid, 'trgX' ), Jass::LoadReal( DataHT, hid, 'trgY' ) );
-                effect ef = Jass::LoadEffectHandle( DataHT, hid, '+eff' );
-
-                Jass::SetUnitFacing( source, angle );
-                Jass::SetSpecialEffectFacing( ef, angle );
-                Jass::SetSpecialEffectScale( ef, 2.f + ticks / 50.f );
-            }
-        }
-        else if ( ticks == 100 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            float x = Jass::GetUnitX( source );
-            float y = Jass::GetUnitY( source );
-            float dist = Jass::MathDistanceBetweenPoints( x, y, Jass::LoadReal( DataHT, hid, 'trgX' ), Jass::LoadReal( DataHT, hid, 'trgY' ) );
-
-            Sound::PlayHero( SoundHT, source, 'psnd' + 'T1', 100.f, .0f );
-
-            for ( int i = 0; i < 8; i++ )
-            {
-                effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, .0f, Jass::GetRandomReal( 0.f, 360.f ), 1.f + i / 5.f, 1.25f );
-                Jass::SetSpecialEffectAlpha( ef, 0x50 );
-                EffectAPI::SetTimedLife( ef, 4.f );
+                this.Release();
+                return;
             }
 
-            Jass::SetUnitAnimation( source, "spell Four" );
-            Jass::SaveReal( DataHT, hid, 'dist', dist );
-        }
-        else if ( ticks > 100 )
-        {
-            unit source = Jass::LoadUnitHandle( DataHT, hid, 'usrc' );
-            effect ef = Jass::LoadEffectHandle( DataHT, hid, '+eff' );
-            float efX = Jass::GetSpecialEffectX( ef );
-            float efY = Jass::GetSpecialEffectY( ef );
-            float angle = Jass::GetSpecialEffectFacing( ef );
-            float moveX = Jass::MathPointProjectionX( efX, angle, 50.f );
-            float moveY = Jass::MathPointProjectionY( efY, angle, 50.f );
-            float dist = Jass::LoadReal( DataHT, hid, 'dist' );
-            player p = Jass::LoadPlayerHandle( DataHT, hid, '+ply' );
+            int ticks = this.Tick();
 
-            if ( dist >= 100.f )
+            if ( ticks == 0 )
             {
-                Jass::SetSpecialEffectPosition( ef, moveX, moveY );
-                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", efX, efY ) );
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+                float targX = Jass::GetUnitX( this.m_target );
+                float targY = Jass::GetUnitY( this.m_target );
+                float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
 
-                group gEnum = Jass::LoadGroupHandle( DataHT, Jass::GetHandleId( source ), 'egrp' );
-
-                Jass::GroupEnumUnitsInRange( gEnum, moveX, moveY, 450.f, nil );
-
-                for ( unit u = Jass::GroupForEachUnit( gEnum ); u != nil; u = Jass::GroupForEachUnit( gEnum ) )
-                {
-                    if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, p ) )
-                    {
-                        float x = Jass::GetUnitX( u );
-                        float y = Jass::GetUnitY( u );
-                        float toAngle = Jass::MathAngleBetweenPoints( x, y, moveX, moveY );
-
-                        SetUnitXY( u, Jass::MathPointProjectionX( x, toAngle, 50.f ), Jass::MathPointProjectionY( y, toAngle, 50.f ) );
-                    }
-                }
-
-                Jass::SaveReal( DataHT, hid, 'dist', dist - 50.f );
-            }
-            else
-            {
-                Sound::PlayHero( SoundHT, source, 'gsnd' + 2, 80.f, .0f );
-
-                Jass::DestroyEffect( ef );
-                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\26.mdx", efX, efY ) );
-                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\BloodEffect1.mdx", efX, efY ) );
-                Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", efX, efY ) );
+                DisableTeleport( this.m_target, 1.f );
+                StunUnit( this.m_source, 1.f );
+                Jass::SetUnitPathing( this.m_source, false );
+                Jass::SetUnitAnimation( this.m_source, "Spell Three" );
 
                 for ( int i = 0; i < 8; i++ )
                 {
-                    ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", efX, efY, .0f, Jass::GetRandomReal( 0.f, 360.f ), 1.f + i / 5.f, 1.25f );
+                    float dist = 80.f * i;
+                    effect ef;
+
+                    ef = EffectAPI::CreateEx( "GeneralEffects\\OrbOfFire.mdl", Jass::MathPointProjectionX( x, angle - 160.f, dist ), Jass::MathPointProjectionY( y, angle - 160.f, dist ), 150.f, angle, 1.5f, 1.f );
+                    this.m_effects.insertLast( ef );
+
+                    ef = EffectAPI::CreateEx( "GeneralEffects\\OrbOfFire.mdl", Jass::MathPointProjectionX( x, angle + 160.f, dist ), Jass::MathPointProjectionY( y, angle + 160.f, dist ), 150.f, angle, 1.5f, 1.f );
+                    this.m_effects.insertLast( ef );
+                }
+            }
+            else if ( ticks == 50 )
+            {
+                this.m_tick = ticks + 5;
+                this.m_skipTick = true;
+            }
+            else if ( ticks == 55 )
+            {
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+                float targX = Jass::GetUnitX( this.m_target );
+                float targY = Jass::GetUnitY( this.m_target );
+                float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
+                float dist = Jass::MathDistanceBetweenPoints( x, y, targX, targY );
+
+                if ( this.Counter( 0, 10 ) )
+                {
+                    StunUnit( this.m_source, .1f );
+                }
+
+                if ( dist >= 150.f )
+                {
+                    Jass::SetUnitFacing( this.m_source, angle );
+                    SetUnitXY( this.m_source, Jass::MathPointProjectionX( x, angle, 50.f ), Jass::MathPointProjectionY( y, angle, 50.f ) );
+                }
+                else
+                {
+                    Jass::SetUnitAnimation( this.m_source, "spell Seven" );
+                    Sound::PlayWithVolume( this.m_hero.m_sndR1, 100.f, 0.f );
+                    this.m_skipTick = false;
+                }
+
+                for ( uint i = 0; i < this.m_effects.length(); i++ )
+                {
+                    effect ef = this.m_effects[i];
+                    float efAngle = Jass::GetSpecialEffectFacing( ef );
+
+                    Jass::SetSpecialEffectPosition( ef, Jass::MathPointProjectionX( Jass::GetSpecialEffectX( ef ), efAngle, 50.f ), Jass::MathPointProjectionY( Jass::GetSpecialEffectY( ef ), efAngle, 50.f ) );
+                }
+            }
+            else if ( ticks == 60 )
+            {
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+                float targX = Jass::GetUnitX( this.m_target );
+                float targY = Jass::GetUnitY( this.m_target );
+                float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
+
+                Sound::PlayWithVolume( this.m_hero.m_sndR2, 100.f, 0.f );
+                Jass::SetUnitFacing( this.m_source, angle );
+                Jass::SetUnitAnimation( this.m_source, "spell four" );
+
+                EffectAPI::PushWind( this.m_source, this.m_target );
+
+                effect ef = EffectAPI::CreateEx( "GeneralEffects\\t_huobao.mdl", targX, targY, 100.f, angle, .5f, 1.f );
+                Jass::SetSpecialEffectPitch( ef, -90.f );
+                EffectAPI::SetTimedLife( ef, 2.f );
+
+                this.m_tick = ticks + 5;
+                this.m_skipTick = true;
+
+                this.m_knockAngle = GetUnitAngle( this.m_source, this.m_target );
+                this.m_knockDist = 500.f;
+                this.m_knockSpeed = this.m_knockDist * .01f / .4f;
+            }
+            else if ( ticks == 65 )
+            {
+                float targX = Jass::GetUnitX( this.m_target );
+                float targY = Jass::GetUnitY( this.m_target );
+
+                if ( this.Counter( 0, 10 ) )
+                {
+                    StunUnit( this.m_source, .1f );
+                }
+
+                if ( this.m_knockDist >= 0.f )
+                {
+                    SetUnitXY( this.m_target, Jass::MathPointProjectionX( targX, this.m_knockAngle, this.m_knockSpeed ), Jass::MathPointProjectionY( targY, this.m_knockAngle, this.m_knockSpeed ) );
+
+                    if ( this.Counter( 1, 5 ) )
+                    {
+                        Jass::DestroyEffect( Jass::AddSpecialEffect( "Abilities\\Weapons\\AncientProtectorMissile\\AncientProtectorMissile.mdl", targX, targY ) );
+                    }
+
+                    for ( uint i = 0; i < this.m_effects.length(); i++ )
+                    {
+                        effect ef = this.m_effects[i];
+                        float efAngle = Jass::GetSpecialEffectFacing( ef );
+
+                        Jass::SetSpecialEffectPosition( ef, Jass::MathPointProjectionX( Jass::GetSpecialEffectX( ef ), efAngle, this.m_knockSpeed ), Jass::MathPointProjectionY( Jass::GetSpecialEffectY( ef ), efAngle, this.m_knockSpeed ) );
+                    }
+                }
+                else
+                {
+                    Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", targX, targY ) );
+
+                    for ( int i = 0; i < 10; i++ )
+                    {
+                        effect ef = EffectAPI::CreateEx( "GeneralEffects\\t_huobao.mdl", targX, targY, 100.f, 36.f * i, 2.f, 1.f );
+                        Jass::SetSpecialEffectPitch( ef, -90.f );
+                        EffectAPI::SetTimedLife( ef, 2.f );
+                    }
+
+                    float dmg = 75.f * Jass::GetHeroLevel( this.m_source ) + Jass::GetHeroInt( this.m_source, true );
+
+                    Jass::GroupEnumUnitsInRange( this.m_enumGroup, targX, targY, 600.f, nil );
+
+                    for ( unit u = Jass::GroupForEachUnit( this.m_enumGroup ); u != nil; u = Jass::GroupForEachUnit( this.m_enumGroup ) )
+                    {
+                        if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, this.m_owner ) )
+                        {
+                            DamageTarget( this.m_source, u, dmg );
+                        }
+                    }
+
+                    this.Release();
+                    return;
+                }
+
+                this.m_knockDist -= this.m_knockSpeed;
+            }
+        }
+    }
+
+    class SpellR : Spell
+    {
+        SpellR( Hero@ h )
+        {
+            super( h );
+        }
+
+        void OnTick() override
+        {
+            if ( this.Stop( 1 ) )
+            {
+                Jass::StopSound( this.m_hero.m_sndE1, false, false );
+                this.Release();
+                return;
+            }
+
+            int ticks = this.Tick();
+
+            if ( ticks == 0 )
+            {
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+
+                Sound::PlayWithVolume( this.m_hero.m_sndE1, 80.f, 0.f );
+                StunUnit( this.m_source, 1.25f );
+                Jass::SetUnitTimeScale( this.m_source, 2.f );
+                Jass::SetUnitAnimation( this.m_source, "spell Three" );
+                DisableTeleport( this.m_target, 1.25f );
+                War3Image::DisplaceLinear( this.m_source, this.m_angle, GetUnitDistance( this.m_source, this.m_target ) - 100.f, .2f, .01f, false, false );
+
+                for ( int i = 0; i < 3; i++ )
+                {
+                    effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, .0f, Jass::GetRandomReal( 0.f, 360.f ), .5f * ( i + 1 ), 2.f + .25f * i );
+                    EffectAPI::SetTimedLife( ef, 4.f );
+                }
+            }
+            else if ( ticks >= 20 && ticks <= 120 )
+            {
+                if ( this.Counter( 0, 20 ) )
+                {
+                    float targX = Jass::GetUnitX( this.m_target );
+                    float targY = Jass::GetUnitY( this.m_target );
+                    float angle = GetUnitAngle( this.m_source, this.m_target );
+                    float dist = GetUnitDistance( this.m_source, this.m_target );
+                    float dmg = 25.f * Jass::GetHeroLevel( this.m_source ) + .2f * Jass::GetHeroInt( this.m_source, true );
+                    effect ef;
+
+                    Jass::SetUnitAnimationWithRarity( this.m_source, "attack", Jass::RARITY_RARE );
+                    Jass::SetUnitFacing( this.m_source, angle );
+
+                    ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", targX, targY, 50.f, angle, 1.5f, 2.f );
+                    Jass::SetSpecialEffectPitch( ef, -90.f );
+                    EffectAPI::SetTimedLife( ef, 4.f );
+
+                    ef = EffectAPI::CreateEx( "GeneralEffects\\SlamEffect.mdl", targX, targY, 50.f, angle, 1.f, 2.f );
+                    Jass::SetSpecialEffectPitch( ef, -90.f );
+                    EffectAPI::SetTimedLife( ef, 3.f );
+
+                    War3Image::DisplaceLinear( this.m_target, angle, 50.f, .2f, .01f, false, false );
+                    if ( DamageTarget( this.m_source, this.m_target, dmg ) )
+                    {
+                        if ( ticks <= 100 )
+                        {
+                            War3Image::DisplaceLinear( this.m_source, angle, dist - 50.f, .2f, .01f, false, false );
+                        }
+                        else
+                        {
+                            ef = EffectAPI::CreateEx( "GeneralEffects\\t_huobao.mdl", targX, targY, 100.f, angle, .5f, 1.f );
+                            Jass::SetSpecialEffectPitch( ef, -90.f );
+                            EffectAPI::SetTimedLife( ef, 2.f );
+                            StunUnit( this.m_target, 2.f );
+                            this.Release();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    class SpellT : Spell
+    {
+        effect m_spearEffect = nil;
+        float m_spearDist = 0.f;
+
+        SpellT( Hero@ h )
+        {
+            super( h );
+        }
+
+        void OnTick() override
+        {
+            if ( this.Stop( 0 ) )
+            {
+                Jass::StopSound( this.m_hero.m_sndQ1, false, false );
+                Jass::StopSound( this.m_hero.m_sndT1, false, false );
+                this.Release();
+                return;
+            }
+
+            int ticks = this.Tick();
+
+            if ( ticks == 0 )
+            {
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+                float angle = Jass::MathAngleBetweenPoints( x, y, this.m_targetX, this.m_targetY );
+
+                Sound::PlayWithVolume( this.m_hero.m_sndQ1, 100.f, 0.f );
+                StunUnit( this.m_source, 1.f );
+                Jass::SetUnitAnimation( this.m_source, "spell Three" );
+
+                this.m_spearEffect = EffectAPI::CreateEx( "GeneralEffects\\laxus_lightning_spear.mdl", x, y, 50.f, angle, 2.f, 1.f );
+                Jass::SetSpecialEffectColour( this.m_spearEffect, 0x64840000 );
+                this.m_effects.insertLast( this.m_spearEffect );
+            }
+            else if ( ticks < 100 )
+            {
+                if ( this.Counter( 0, 5 ) )
+                {
+                    float x = Jass::GetUnitX( this.m_source );
+                    float y = Jass::GetUnitY( this.m_source );
+                    float angle = Jass::MathAngleBetweenPoints( x, y, this.m_targetX, this.m_targetY );
+
+                    Jass::SetUnitFacing( this.m_source, angle );
+                    Jass::SetSpecialEffectFacing( this.m_spearEffect, angle );
+                    Jass::SetSpecialEffectScale( this.m_spearEffect, 2.f + ticks / 50.f );
+                }
+            }
+            else if ( ticks == 100 )
+            {
+                float x = Jass::GetUnitX( this.m_source );
+                float y = Jass::GetUnitY( this.m_source );
+
+                this.m_spearDist = Jass::MathDistanceBetweenPoints( x, y, this.m_targetX, this.m_targetY );
+                Sound::PlayWithVolume( this.m_hero.m_sndT1, 100.f, 0.f );
+
+                for ( int i = 0; i < 8; i++ )
+                {
+                    effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", x, y, .0f, Jass::GetRandomReal( 0.f, 360.f ), 1.f + i / 5.f, 1.25f );
                     Jass::SetSpecialEffectAlpha( ef, 0x50 );
                     EffectAPI::SetTimedLife( ef, 4.f );
                 }
 
-                float dmg = 300.f * Jass::GetHeroLevel( source ) + Jass::GetHeroInt( source, true );
-                group gEnum = Jass::LoadGroupHandle( DataHT, Jass::GetHandleId( source ), 'egrp' );
-
-                Jass::GroupEnumUnitsInRange( gEnum, efX, efY, 450.f, nil );
-
-                for ( unit u = Jass::GroupForEachUnit( gEnum ); u != nil; u = Jass::GroupForEachUnit( gEnum ) )
-                {
-                    if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, p ) )
-                    {
-                        DamageTarget( source, u, dmg );
-                        StunUnit( u, 1.f );
-                    }
-                }
-
-                SpellAPI::ReleaseTimer( DataHT, tmr );
+                Jass::SetUnitAnimation( this.m_source, "spell Four" );
             }
+            else if ( ticks > 100 )
+            {
+                float efX = Jass::GetSpecialEffectX( this.m_spearEffect );
+                float efY = Jass::GetSpecialEffectY( this.m_spearEffect );
+                float angle = Jass::GetSpecialEffectFacing( this.m_spearEffect );
+                float moveX = Jass::MathPointProjectionX( efX, angle, 50.f );
+                float moveY = Jass::MathPointProjectionY( efY, angle, 50.f );
+
+                if ( this.m_spearDist >= 100.f )
+                {
+                    Jass::SetSpecialEffectPosition( this.m_spearEffect, moveX, moveY );
+                    Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", efX, efY ) );
+
+                    Jass::GroupEnumUnitsInRange( this.m_enumGroup, moveX, moveY, 450.f, nil );
+
+                    for ( unit u = Jass::GroupForEachUnit( this.m_enumGroup ); u != nil; u = Jass::GroupForEachUnit( this.m_enumGroup ) )
+                    {
+                        if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, this.m_owner ) )
+                        {
+                            float x = Jass::GetUnitX( u );
+                            float y = Jass::GetUnitY( u );
+                            float toAngle = Jass::MathAngleBetweenPoints( x, y, moveX, moveY );
+
+                            SetUnitXY( u, Jass::MathPointProjectionX( x, toAngle, 50.f ), Jass::MathPointProjectionY( y, toAngle, 50.f ) );
+                        }
+                    }
+
+                    this.m_spearDist -= 50.f;
+                }
+                else
+                {
+                    Sound::PlayWithVolume( this.m_hero.m_sndGlass, 80.f, 0.f );
+
+                    Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\26.mdx", efX, efY ) );
+                    Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\BloodEffect1.mdx", efX, efY ) );
+                    Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", efX, efY ) );
+
+                    for ( int i = 0; i < 8; i++ )
+                    {
+                        effect ef = EffectAPI::CreateEx( "GeneralEffects\\ValkDust.mdl", efX, efY, .0f, Jass::GetRandomReal( 0.f, 360.f ), 1.f + i / 5.f, 1.25f );
+                        Jass::SetSpecialEffectAlpha( ef, 0x50 );
+                        EffectAPI::SetTimedLife( ef, 4.f );
+                    }
+
+                    float dmg = 300.f * Jass::GetHeroLevel( this.m_source ) + Jass::GetHeroInt( this.m_source, true );
+
+                    Jass::GroupEnumUnitsInRange( this.m_enumGroup, efX, efY, 450.f, nil );
+
+                    for ( unit u = Jass::GroupForEachUnit( this.m_enumGroup ); u != nil; u = Jass::GroupForEachUnit( this.m_enumGroup ) )
+                    {
+                        if ( Jass::IsUnitAlive( u ) && Jass::IsUnitEnemy( u, this.m_owner ) )
+                        {
+                            DamageTarget( this.m_source, u, dmg );
+                            StunUnit( u, 1.f );
+                        }
+                    }
+
+                    this.Release();
+                }
+            }
+        }
+    }
+
+    void Init( unit u )
+    {
+        if ( u == nil )
+        {
+            return;
+        }
+
+        uint64 hid = Jass::GetHandleId( u );
+
+        if ( !Character::ActiveHeroes.exists( hid ) )
+        {
+            Character::ActiveHeroes.set( hid, @Hero( u ) );
         }
     }
 
     void Release( unit u )
     {
-        if ( u == nil ) { return; }
-
-        int hid = Jass::GetHandleId( u );
-
-        if ( Jass::LoadBoolean( SoundHT, hid, 'gsnd' ) )
+        if ( u == nil )
         {
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'gsnd' + 2 ) );
+            return;
         }
 
-        if ( Jass::LoadBoolean( SoundHT, hid, 'psnd' ) )
+        uint64 hid = Jass::GetHandleId( u );
+        Hero@ heroObj = null;
+
+        if ( Character::ActiveHeroes.get( hid, @heroObj ) && !( heroObj is null ) )
         {
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'Q1' ) );
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'Q2' ) );
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'Q3' ) );
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'W1' ) );
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'E1' ) );
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'R1' ) );
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'R2' ) );
-            Jass::RemoveSound( Jass::LoadSoundHandle( SoundHT, hid, 'psnd' + 'T1' ) );
-        }
-
-		Jass::DestroyGroup( Jass::LoadGroupHandle( DataHT, hid, 'egrp' ) );
-        Jass::DestroyTrigger( Jass::LoadTriggerHandle( DataHT, hid, '+trg' ) );
-        Jass::FlushChildHashtable( DataHT, hid );
-		Jass::FlushChildHashtable( SoundHT, hid );
-    }
-
-    void Init( unit u, hashtable whichHashTable, hashtable whichSoundTable, uint32 loadFlags = ( 1 | 2 ) )
-    {
-        if ( u == nil ) { return; }
-
-        if ( DataHT == nil || ( loadFlags & 1 ) == 1 )
-        {
-            DataHT = whichHashTable;
-        }
-
-        if ( SoundHT == nil || ( loadFlags & 2 ) == 2 )
-        {
-            SoundHT = whichSoundTable;
-        }
-
-        int hid = Jass::GetHandleId( u );
-
-        if ( !Jass::LoadBoolean( SoundHT, hid, 'gsnd' ) )
-        {
-            Jass::SaveSoundHandle( SoundHT, hid, 'gsnd' + 2, Sound::Create( "GeneralSounds\\GlassShatterSound.mp3" ) );
-
-            Jass::SaveBoolean( SoundHT, hid, 'gsnd', true );
-        }
-
-        if ( !Jass::LoadBoolean( SoundHT, hid, 'psnd' ) )
-        {
-            string path = "Characters\\Scathach\\Sounds\\ScathachSpell";
-
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'Q1', Sound::Create( path + "QFirstSound1.mp3" ) );
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'Q2', Sound::Create( path + "QSecondSound1.mp3" ) );
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'Q3', Sound::Create( path + "QThirdSound1.mp3" ) );
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'W1', Sound::Create( path + "WSound1.mp3" ) );
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'E1', Sound::Create( path + "ESound1.mp3" ) );
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'R1', Sound::Create( path + "RSound1.mp3" ) );
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'R2', Sound::Create( path + "RSound2.mp3" ) );
-            Jass::SaveSoundHandle( SoundHT, hid, 'psnd' + 'T1', Sound::Create( path + "TSound1.mp3" ) );
-
-            Jass::SaveBoolean( SoundHT, hid, 'psnd', true );
-        }
-
-        if ( Jass::LoadTriggerHandle( DataHT, hid, '+trg' ) == nil )
-        {
-            trigger trg = Jass::CreateTrigger();
-
-            TriggerAPI::RegisterUnitEvent
-            (
-                trg,
-                Jass::EVENT_UNIT_SPELL_EFFECT,
-                u,
-                null,
-                function()
-                {
-                    ability abil = Jass::GetSpellAbility( );
-                    unit source = Jass::GetTriggerUnit( );
-                    unit target = Jass::GetSpellTargetUnit( );
-                    float targX = Jass::GetSpellTargetX( );
-                    float targY = Jass::GetSpellTargetY( );
-                    int aid = Jass::GetAbilityTypeId( abil );
-
-                    switch( aid )
-                    {
-                        case Q1_TYPE_ID: SpellAPI::Handler( DataHT, abil, source, target, targX, targY, @Q1 ); break;
-                        case Q2_TYPE_ID: SpellAPI::Handler( DataHT, abil, source, target, targX, targY, @Q2 ); break;
-                        case Q3_TYPE_ID: SpellAPI::Handler( DataHT, abil, source, target, targX, targY, @Q3 ); break;
-                        case W_TYPE_ID: SpellAPI::Handler( DataHT, abil, source, nil, targX, targY, @W ); break;
-                        case E_TYPE_ID: SpellAPI::Handler( DataHT, abil, source, target, targX, targY, @E ); break;
-                        case R_TYPE_ID: SpellAPI::Handler( DataHT, abil, source, target, targX, targY, @R ); break;
-                        case T_TYPE_ID: SpellAPI::Handler( DataHT, abil, source, nil, targX, targY, @T ); break;
-                    }
-                }
-            );
-
-            Jass::SaveTriggerHandle( DataHT, hid, '+trg', trg );
-            Jass::SaveGroupHandle( DataHT, hid, 'egrp', Jass::CreateGroup() );
-        }
-
-        int uid = Jass::GetUnitTypeId( u );
-
-        if ( !Jass::LoadBoolean( DataHT, uid, 'INIT' ) )
-        {
-
-            Jass::SaveBoolean( DataHT, uid, 'INIT', true );
+            heroObj.Destroy();
+            Character::ActiveHeroes.delete( hid );
         }
     }
 
-    Character GetInfo( )
+    Character::Info GetInfo()
     {
-        return Character( UNIT_TYPE_ID, ITEM_TYPE_ID, BUFF_TYPE_ID, ICON_PATH, MODEL_PATH, SCALE );
+        return Character::Info( UNIT_TYPE_ID, ITEM_TYPE_ID, BUFF_TYPE_ID, ICON_PATH, MODEL_PATH, SCALE );
     }
 
     void AddData( hashtable ht )
     {
-        GetInfo( ).AddData( ht );
+        GetInfo().AddData( ht );
     }
 }

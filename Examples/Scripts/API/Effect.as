@@ -1,7 +1,21 @@
 namespace EffectAPI
 {
+    class TimedEffect
+    {
+        effect m_ef = nil;
+        float m_life = 0.f;
+        string m_anim = "";
+
+        TimedEffect( effect ef, float life, string anim )
+        {
+            this.m_ef = ef;
+            this.m_life = life;
+            this.m_anim = anim;
+        }
+    }
+
     timer LifeTimer = nil;
-    hashtable LifeHT = Jass::InitHashtable( );
+    array<TimedEffect@> TimedEffects;
 
     effect Create( string model, float x, float y, float facing )
     {
@@ -29,75 +43,42 @@ namespace EffectAPI
         Jass::DestroyEffect( ef );
     }
 
-    void SetTimedLife( effect ef, float time, string anim = "" )
+    void OnProcessTimedEffects()
     {
-        if ( Jass::IsHandleDestroyed( ef ) ) { return; } // returns true if ef is nil, or underlaying object was destroyed.
-
-        int ef_hid = Jass::GetHandleId( ef );
-        Jass::SaveReal( LifeHT, ef_hid, 'LIFE', time );
-        Jass::SaveStr( LifeHT, ef_hid, 'ANIM', anim );
-
-        int hid = Jass::GetHandleId( LifeTimer );
-        handlelist hl = Jass::LoadHandleList( LifeHT, hid, 'ELST' );
-
-        if ( hl == nil )
+        for ( int i = int( TimedEffects.length() ) - 1; i >= 0; i-- )
         {
-            LifeTimer = Jass::CreateTimer( );
-            hid = Jass::GetHandleId( LifeTimer );
-            hl = Jass::HandleListCreate( );
+            TimedEffect@ item = TimedEffects[i];
+            item.m_life -= .05f;
 
-            Jass::SaveHandleList( LifeHT, hid, 'ELST', hl );
-
-            Jass::TimerStart
-            (
-                LifeTimer,
-                .05f,
-                true,
-                function()
+            if ( item.m_life <= .0f )
+            {
+                if ( item.m_anim.isEmpty() )
                 {
-                    int hid = Jass::GetHandleId( Jass::GetExpiredTimer( ) );
-                    handlelist hl = Jass::LoadHandleList( LifeHT, hid, 'ELST' ); if ( hl == nil ) { return; }
-                    int max = Jass::HandleListGetCount( hl );
-
-                    //print( "OnProcessEffectList: " + "hl = " + Jass::I2S( Jass::GetHandleId( hl ) ) + " | max: " + Jass::I2S( max ) + "\n" );
-
-                    for ( int i = 0; i < max; i++ )
-                    {
-                        effect ef = Jass::HandleListGetEffectByIndex( hl, i ); if ( ef == nil ) { break; }
-                        int ef_hid = Jass::GetHandleId( ef );
-                        float life = Jass::LoadReal( LifeHT, ef_hid, 'LIFE' ) - .05f;
-
-                        if ( life <= .0f )
-                        {
-                            Jass::HandleListRemoveHandle( hl, ef );
-
-                            string anim = Jass::LoadStr( LifeHT, ef_hid, 'ANIM' );
-
-                            if ( anim.isEmpty( ) )
-                            {
-                                Remove( ef );
-                            }
-                            else
-                            {
-                                Jass::SetSpecialEffectAnimation( ef, anim );
-                                Jass::DestroyEffect( ef );
-                            }
-                            
-                            i--;
-                            max = Jass::HandleListGetCount( hl );
-                        }
-                        else
-                        {
-                            Jass::SaveReal( LifeHT, ef_hid, 'LIFE', life );
-                        }
-                    }				
+                    Remove( item.m_ef );
                 }
-            );
-        }
+                else
+                {
+                    Jass::SetSpecialEffectAnimation( item.m_ef, item.m_anim );
+                    Jass::DestroyEffect( item.m_ef );
+                }
 
-        Jass::HandleListAddHandle( hl, ef );
+                TimedEffects.removeAt( i );
+            }
+        }
     }
 
+    void SetTimedLife( effect ef, float time, string anim = "" )
+    {
+        if ( Jass::IsHandleDestroyed( ef ) ) { return; }
+
+        if ( LifeTimer == nil )
+        {
+            LifeTimer = Jass::CreateTimer();
+            Jass::TimerStart( LifeTimer, .05f, true, function() { OnProcessTimedEffects(); } );
+        }
+
+        TimedEffects.insertLast( @TimedEffect( ef, time, anim ) );
+    }
 
     void Dash( unit source, int effCount = 6, float moveStep = 40.f, float initSize = .4f, float sizeStep = .25f, float timeScale = 1.25f, float height = 50.f )
     {
@@ -121,11 +102,8 @@ namespace EffectAPI
     {
         float x = Jass::GetUnitX( source );
         float y = Jass::GetUnitY( source );
-        float angle = Jass::GetUnitFacing( source );
         effect ef;
 
-        //ef = CreateEx( "GeneralEffects\\FuzzyStomp.mdl", x, y, 0.f, Jass::GetRandomReal( 0.f, 360.f ), 3.f, 1.f );
-        //SetTimedLife( ef, 1.f );
         Jass::DestroyEffect( Jass::AddSpecialEffect( "GeneralEffects\\NewDirtEx.mdx", x, y ) );
 
         for ( int i = 0; i < effCount; i++ )
@@ -148,7 +126,6 @@ namespace EffectAPI
         float targX = Jass::GetUnitX( target );
         float targY = Jass::GetUnitY( target );
         float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
-        float dist = Jass::MathDistanceBetweenPoints( x, y, targX, targY );
         effect ef;
 
         for ( int i = 0; i < 3; i++ )

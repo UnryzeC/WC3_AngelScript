@@ -1,107 +1,181 @@
 namespace War3Image
 {
-    hashtable DataHT = nil;
-
-	bool DisplaceToTarget( war3image source, war3image target, float speed, float minDist )
-	{
-		float x = Jass::GetWar3ImageX( source );
-		float y = Jass::GetWar3ImageY( source );
-		float targX = Jass::GetWar3ImageX( target );
-		float targY = Jass::GetWar3ImageY( target );
-		float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
-		float dist = Jass::MathDistanceBetweenPoints( x, y, targX, targY );
-
-		Jass::SetWar3ImageFacing( source, angle, true );
-
-		if ( dist > minDist )
-		{
-			x = Jass::MathPointProjectionX( x, angle, speed );
-			y = Jass::MathPointProjectionY( y, angle, speed );
-			dist = Jass::MathDistanceBetweenPoints( x, y, targX, targY );
-			Jass::SetWar3ImagePosition( source, x, y );
-		}
-
-		return dist <= minDist;
-	}
-
-	void DisplaceWithArgs( war3image source, float angle, float dist, float time, float rate, float heightMax )
-	{
-		if ( source == nil || Jass::LoadInteger( DataHT, Jass::GetHandleId( source ), 'disp' ) > 0 ) { return; }
-
-		timer tmr = Jass::CreateTimer( );
-		int hid = Jass::GetHandleId( tmr );
-		float x = Jass::GetWar3ImageX( source );
-		float y = Jass::GetWar3ImageY( source );
-		int magnitudeMax = Jass::R2I( time / rate );
-		int magnitude = 0;
-		float step = dist / magnitudeMax;
-		float heightStep = 1.f / magnitudeMax;
-		float heightOrig = Jass::GetWar3ImageHeight( source );
-
-		Jass::SaveInteger( DataHT, Jass::GetHandleId( source ), 'disp', 1 );
-		Jass::SaveWar3ImageHandle( DataHT, hid, '+src', source );
-		Jass::SaveReal( DataHT, hid, 'horg', heightOrig );
-		Jass::SaveReal( DataHT, hid, 'angl', angle );
-		Jass::SaveReal( DataHT, hid, 'step', step );
-		Jass::SaveReal( DataHT, hid, 'hmax', heightMax );
-		Jass::SaveReal( DataHT, hid, 'hstp', heightStep );
-		Jass::SaveReal( DataHT, hid, 'srcX', x );
-		Jass::SaveReal( DataHT, hid, 'srcY', y );
-		Jass::SaveInteger( DataHT, hid, 'magc', magnitude );
-		Jass::SaveInteger( DataHT, hid, 'magm', magnitudeMax );
-
-		Jass::TimerStart
-		(
-			tmr,
-			rate,
-			true,
-			function()
-			{
-				timer tmr = Jass::GetExpiredTimer( );
-				int hid = Jass::GetHandleId( tmr );
-				int magnitude = Jass::LoadInteger( DataHT, hid, 'magc' );
-				int magnitudeMax = Jass::LoadInteger( DataHT, hid, 'magm' );
-				float heightOrig = Jass::LoadReal( DataHT, hid, 'horg' );
-				war3image source = Jass::LoadEffectHandle( DataHT, hid, '+src' );
-				int isMoved = Jass::LoadInteger( DataHT, Jass::GetHandleId( source ), 'disp' );
-
-				if ( ( magnitude < magnitudeMax && isMoved > 0 ) )
-				{
-					float angle = Jass::LoadReal( DataHT, hid, 'angl' );
-					float step = Jass::LoadReal( DataHT, hid, 'step' );
-					float x = Jass::LoadReal( DataHT, hid, 'srcX' );
-					float y = Jass::LoadReal( DataHT, hid, 'srcY' );
-					float moveX = Jass::MathPointProjectionX( x, angle, magnitude * step );
-					float moveY = Jass::MathPointProjectionY( y, angle, magnitude * step );
-					bool isMove = IsAxisReal( moveX, moveY );
-
-					if ( isMove )
-					{
-						Jass::SetWar3ImagePosition( source, moveX, moveY );
-					}
-					
-					float heightMax = Jass::LoadReal( DataHT, hid, 'hmax' );
-					float heightStep = Jass::LoadReal( DataHT, hid, 'hstp' );
-					float hmag = ( 2.f * Jass::I2R( magnitude ) * heightStep - 1 );
-					Jass::SaveInteger( DataHT, hid, 'magc', magnitude + 1 );
-					Jass::SetWar3ImageHeight( source, ( 1.f + -hmag * hmag ) * heightMax + heightOrig );
-				}
-				else
-				{
-					Jass::SetWar3ImageHeight( source, heightOrig );
-					Jass::ResetWar3ImageZ( source );
-					Jass::SaveInteger( DataHT, Jass::GetHandleId( source ), 'disp', isMoved - 1 );
-					Jass::PauseTimer( tmr );
-					Jass::FlushChildHashtable( DataHT, hid );
-					Jass::DestroyTimer( tmr );
-				}			
-			}
-		);
-	}
-
     string LINEAR_MODEL = "Abilities\\Weapons\\AncientProtectorMissile\\AncientProtectorMissile.mdl";
+    table ActiveArcDisplacements;
 
-	void DisplaceLinear
+    bool DisplaceToTarget( war3image source, war3image target, float speed, float minDist )
+    {
+        float x = Jass::GetWar3ImageX( source );
+        float y = Jass::GetWar3ImageY( source );
+        float targX = Jass::GetWar3ImageX( target );
+        float targY = Jass::GetWar3ImageY( target );
+        float angle = Jass::MathAngleBetweenPoints( x, y, targX, targY );
+        float dist = Jass::MathDistanceBetweenPoints( x, y, targX, targY );
+
+        Jass::SetWar3ImageFacing( source, angle, true );
+
+        if ( dist > minDist )
+        {
+            x = Jass::MathPointProjectionX( x, angle, speed );
+            y = Jass::MathPointProjectionY( y, angle, speed );
+            dist = Jass::MathDistanceBetweenPoints( x, y, targX, targY );
+            Jass::SetWar3ImagePosition( source, x, y );
+        }
+
+        return dist <= minDist;
+    }
+
+    class ArcTask
+    {
+        timer m_timer = nil;
+        war3image m_source = nil;
+        uint64 m_sourceHid = 0;
+        float m_heightOrig = 0.f;
+        float m_angle = 0.f;
+        float m_step = 0.f;
+        float m_heightMax = 0.f;
+        float m_heightStep = 0.f;
+        float m_srcX = 0.f;
+        float m_srcY = 0.f;
+        int m_magnitude = 0;
+        int m_magnitudeMax = 0;
+
+        ArcTask( war3image source, uint64 shid, float angle, float dist, float time, float rate, float heightMax )
+        {
+            this.m_source = source;
+            this.m_sourceHid = shid;
+            this.m_srcX = Jass::GetWar3ImageX( source );
+            this.m_srcY = Jass::GetWar3ImageY( source );
+            this.m_magnitudeMax = Jass::R2I( time / rate );
+            this.m_magnitude = 0;
+            this.m_step = dist / this.m_magnitudeMax;
+            this.m_heightStep = 1.f / this.m_magnitudeMax;
+            this.m_heightOrig = Jass::GetWar3ImageHeight( source );
+            this.m_angle = angle;
+            this.m_heightMax = heightMax;
+
+            ActiveArcDisplacements.set( shid, @this );
+
+            this.m_timer = Jass::CreateTimer();
+            Jass::TimerStart( this.m_timer, rate, true, CallbackFunc( this.OnTick ) );
+        }
+
+        void OnTick()
+        {
+            if ( this.m_magnitude < this.m_magnitudeMax && ActiveArcDisplacements.exists( this.m_sourceHid ) )
+            {
+                float moveX = Jass::MathPointProjectionX( this.m_srcX, this.m_angle, this.m_magnitude * this.m_step );
+                float moveY = Jass::MathPointProjectionY( this.m_srcY, this.m_angle, this.m_magnitude * this.m_step );
+
+                if ( IsAxisReal( moveX, moveY ) )
+                {
+                    Jass::SetWar3ImagePosition( this.m_source, moveX, moveY );
+                }
+
+                float heightMax = this.m_heightMax;
+                float hmag = 2.f * Jass::I2R( this.m_magnitude ) * this.m_heightStep - 1.f;
+                this.m_magnitude++;
+                Jass::SetWar3ImageHeight( this.m_source, ( 1.f - hmag * hmag ) * heightMax + this.m_heightOrig );
+            }
+            else
+            {
+                this.Release();
+            }
+        }
+
+        void Release()
+        {
+            if ( this.m_timer == nil ) { return; }
+
+            if ( this.m_source != nil )
+            {
+                Jass::SetWar3ImageHeight( this.m_source, this.m_heightOrig );
+                Jass::ResetWar3ImageZ( this.m_source );
+            }
+
+            ActiveArcDisplacements.delete( this.m_sourceHid );
+
+            Jass::PauseTimer( this.m_timer );
+            Jass::DestroyTimer( this.m_timer );
+            this.m_timer = nil;
+            this.m_source = nil;
+        }
+    }
+
+    void DisplaceWithArgs( war3image source, float angle, float dist, float time, float rate, float heightMax )
+    {
+        if ( source == nil ) { return; }
+
+        uint64 shid = Jass::GetHandleId( source );
+        if ( ActiveArcDisplacements.exists( shid ) ) { return; }
+
+        ArcTask( source, shid, angle, dist, time, rate, heightMax );
+    }
+
+    class LinearTask
+    {
+        timer m_timer = nil;
+        war3image m_source = nil;
+        float m_angle = 0.f;
+        float m_step = 0.f;
+        float m_decel = 0.f;
+        bool m_checkPath = false;
+        string m_effMdl = "";
+
+        LinearTask( war3image source, float angle, float dist, float ticks, float rate, bool ignorePathing, string effmdl )
+        {
+            this.m_source = source;
+            this.m_angle = angle;
+            this.m_step = 2.f * dist * rate / ticks;
+            this.m_decel = this.m_step * rate / ticks;
+            this.m_checkPath = !ignorePathing;
+            this.m_effMdl = effmdl;
+
+            this.m_timer = Jass::CreateTimer();
+            Jass::TimerStart( this.m_timer, rate, true, CallbackFunc( this.OnTick ) );
+        }
+
+        void OnTick()
+        {
+            if ( this.m_source == nil )
+            {
+                this.Release();
+                return;
+            }
+
+            float x = Jass::GetWar3ImageX( this.m_source );
+            float y = Jass::GetWar3ImageY( this.m_source );
+            float moveX = Jass::MathPointProjectionX( x, this.m_angle, this.m_step );
+            float moveY = Jass::MathPointProjectionY( y, this.m_angle, this.m_step );
+            bool isMove = this.m_checkPath ? !Jass::IsTerrainPathable( moveX, moveY, Jass::PATHING_TYPE_WALKABILITY ) : true;
+
+            if ( this.m_step <= 0.f || !IsAxisReal( moveX, moveY ) || !isMove )
+            {
+                this.Release();
+                return;
+            }
+
+            if ( !this.m_effMdl.isEmpty() )
+            {
+                Jass::DestroyEffect( Jass::AddSpecialEffect( this.m_effMdl, x, y ) );
+            }
+
+            Jass::SetWar3ImagePosition( this.m_source, moveX, moveY );
+            this.m_step -= this.m_decel;
+        }
+
+        void Release()
+        {
+            if ( this.m_timer == nil ) { return; }
+
+            Jass::PauseTimer( this.m_timer );
+            Jass::DestroyTimer( this.m_timer );
+            this.m_timer = nil;
+            this.m_source = nil;
+        }
+    }
+
+    void DisplaceLinear
     (
         war3image source,
         float angle,
@@ -112,82 +186,14 @@ namespace War3Image
         bool ignorePathing,
         string effmdl = LINEAR_MODEL
     )
-	{
-		if ( source == nil )
-		{
-			return;
-		}
-
-		timer tmr = Jass::CreateTimer( );
-		int hid = Jass::GetHandleId( tmr );
-		float step = 2.f * dist * rate / ticks;
-
-		Jass::SaveReal( DataHT, hid, 'angl', angle );
-		Jass::SaveReal( DataHT, hid, 'step', step );
-		Jass::SaveReal( DataHT, hid, 'rate', step * rate / ticks );
-		Jass::SaveWar3ImageHandle( DataHT, hid, '+src', source );
-		Jass::SaveBoolean( DataHT, hid, 'PATH', !ignorePathing );
-		Jass::SaveStr( DataHT, hid, 'emdl', effmdl );
-		Jass::SaveReal( DataHT, hid, 'time', ticks / rate );
-
-        //Jass::SaveHashtableHandle( DataHT, hid, 'htbl', ht );
-
-		Jass::TimerStart
-		(
-			tmr,
-			rate,
-			true,
-			function()
-			{
-				timer tmr = Jass::GetExpiredTimer( );
-				int hid = Jass::GetHandleId( tmr );
-                //hashtable ht = Jass::LoadHashtableHandle( DataHT, hid, 'htbl' );
-
-				float angle = Jass::LoadReal( DataHT, hid, 'angl' );
-				float step = Jass::LoadReal( DataHT, hid, 'step' );
-				war3image source = Jass::LoadWar3ImageHandle( DataHT, hid, '+src' );
-				float x = Jass::GetWar3ImageX( source );
-				float y = Jass::GetWar3ImageY( source );
-				float moveX = Jass::MathPointProjectionX( x, angle, step );
-				float moveY = Jass::MathPointProjectionY( y, angle, step );
-				bool isMove = Jass::LoadBoolean( DataHT, hid, 'PATH' ) ? !Jass::IsTerrainPathable( moveX, moveY, Jass::PATHING_TYPE_WALKABILITY ) : true;
-
-				if ( step <= 0 || !IsAxisReal( moveX, moveY ) || !isMove )
-				{
-					Jass::PauseTimer( tmr );
-					Jass::FlushChildHashtable( DataHT, hid );
-					Jass::DestroyTimer( tmr );
-					return;
-				}
-
-				string effMdl = Jass::LoadStr( DataHT, hid, 'emdl' );
-
-				if ( !effMdl.isEmpty( ) )
-				{
-					Jass::DestroyEffect( Jass::AddSpecialEffect( effMdl, x, y ) );
-				}
-
-				Jass::SetWar3ImagePosition( source, moveX, moveY );
-				Jass::SaveReal( DataHT, hid, 'step', step - Jass::LoadReal( DataHT, hid, 'rate' ) );
-			}
-		);
-	}
-
-    hashtable GetTable( )
     {
-        return DataHT;
+        if ( source == nil ) { return; }
+
+        LinearTask( source, angle, dist, ticks, rate, ignorePathing, effmdl );
     }
 
-    void Init( hashtable whichHashTable, string defLinearModel = LINEAR_MODEL )
+    void Init( string defLinearModel = LINEAR_MODEL )
     {
-        hashtable prevHT = DataHT;
-
-        if ( prevHT != nil )
-        {
-            Jass::FlushParentHashtable( prevHT );
-        }
-
-		DataHT = whichHashTable;
         LINEAR_MODEL = defLinearModel;
     }
 }
