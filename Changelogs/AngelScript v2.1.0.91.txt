@@ -1,0 +1,6 @@
+1. Fixed explicit casting not working on any handle.
+	Example: int( u ), where u is unit type variable.
+2. Fixed missing rAdd for handle type to a string.
+	Example: print( u + "" ), this wasn't working previously.
+
+  These changes were done to Parser as well.
